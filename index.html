@@ -365,7 +365,8 @@ function printReport(){
   ${e.notes?`<div class="nt"><b>ملاحظات:</b> ${esc(e.notes)}</div>`:''}
   <div class="sg"><div>المقيِّمة: ${esc(S.my?.name||'')}<br>التوقيع:</div><div>اطلعت الموظفة: ${esc(emp.name)}<br>التوقيع:</div></div>`;
   const old=document.title;document.title=`تقييم ${emp.name} ${yr}`;
-  setTimeout(()=>{try{window.print();}catch(_){}setTimeout(()=>document.title=old,1000);},150);
+  window.addEventListener('afterprint',()=>{document.title=old;},{once:true});
+  try{window.print();}catch(_){st.textContent='ما قدرت أفتح نافذة الحفظ. جربي من زر المشاركة ⬆️ في Safari ثم «طباعة».';}
 }
 function reportText(){
   const {emp,e}=S.cur,c=CATS[emp.cat]||CATS.teacher,r=calc(emp.cat,e);
