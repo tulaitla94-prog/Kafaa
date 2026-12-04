@@ -189,8 +189,8 @@ h3{font-size:18px;margin:0 0 12px}
   body>*:not(#pr){display:none!important}
   #pr{display:block!important}
 }
-#pr .pg{width:100%;max-width:182mm;margin:0 auto;background:#fff;color:#111;font:9.5pt/1.35 "Tajawal","IBM Plex Sans Arabic",Tahoma,sans-serif;direction:rtl;-webkit-print-color-adjust:exact;print-color-adjust:exact;page-break-inside:avoid;break-inside:avoid}
-#pr img{display:block;width:100%;height:auto}
+#pr .pg{width:100%;max-width:182mm;height:250mm;display:flex;flex-direction:column;overflow:hidden;margin:0 auto;background:#fff;color:#111;font:9.5pt/1.35 "Tajawal","IBM Plex Sans Arabic",Tahoma,sans-serif;direction:rtl;-webkit-print-color-adjust:exact;print-color-adjust:exact;page-break-inside:avoid;break-inside:avoid}
+#pr img{display:block;width:100%;height:auto}#pr .pg>img:last-child{margin-top:auto}
 #pr .bd{padding:2mm 3mm 2mm}
 #pr h1{font-size:13pt;text-align:center;margin:0;color:#14254A;font-weight:800}
 #pr .yr{text-align:center;font-size:9pt;margin-bottom:1.5mm;color:#444}
@@ -329,7 +329,7 @@ $('#v-eval').addEventListener('click',async ev=>{
     if(!t.dataset.arm){t.dataset.arm='1';t.textContent='اضغطي مرة ثانية للتأكيد';return;}
     t.disabled=true;try{await S.db.collection('evals').doc(key(cur.emp.id)).delete();show('list');alertMsg('تم حذف تقييم '+cur.emp.name+'.');}catch(err){t.disabled=false;$('#st').textContent=err?.code==='permission-denied'?'ما عندج صلاحية حذف هالتقييم.':'تعذّر الحذف.';}
   }
-  if(t.id==='pdf')printReport();
+  if(t.id==='pdf')makePdf();
   if(t.id==='copy'){try{await navigator.clipboard.writeText(reportText());$('#st').textContent='تم نسخ التقرير';}catch(_){$('#st').textContent='ما قدرت أنسخ، جربي مرة ثانية';}}
 });
 $('#v-eval').addEventListener('input',ev=>{
@@ -349,6 +349,77 @@ async function save(){
   catch(err){st.style.color='var(--pink)';st.textContent=err?.code==='permission-denied'?'ما عندج صلاحية تقييم هالموظفة.':'تعذّر الحفظ، تأكدي من الإنترنت وجربي مرة ثانية.';}
 }
 
+
+// ---------- direct PDF (drawn on canvas, wrapped in a one-page PDF) ----------
+function pdfFromJpeg(b64,w,hh,title){
+  const bin=atob(b64),img=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)img[i]=bin.charCodeAt(i);
+  const enc=s=>new TextEncoder().encode(s),parts=[],offs=[];let len=0;
+  const push=u=>{parts.push(u);len+=u.length;};
+  const obj=(n,body)=>{offs[n]=len;push(enc(n+' 0 obj\n'));body();push(enc('\nendobj\n'));};
+  push(enc('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n'));
+  obj(1,()=>push(enc('<< /Type /Catalog /Pages 2 0 R >>')));
+  obj(2,()=>push(enc('<< /Type /Pages /Kids [3 0 R] /Count 1 >>')));
+  obj(3,()=>push(enc('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>')));
+  obj(4,()=>{push(enc(`<< /Type /XObject /Subtype /Image /Width ${w} /Height ${hh} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${img.length} >>\nstream\n`));push(img);push(enc('\nendstream'));});
+  const cs='q 595.28 0 0 841.89 0 0 cm /Im0 Do Q';
+  obj(5,()=>push(enc(`<< /Length ${cs.length} >>\nstream\n${cs}\nendstream`)));
+  const xref=len;let x='xref\n0 6\n0000000000 65535 f \n';for(let n=1;n<=5;n++)x+=String(offs[n]).padStart(10,'0')+' 00000 n \n';
+  push(enc(x+'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF'));
+  return new Blob(parts,{type:'application/pdf'});
+}
+function drawReport(){
+  const {emp,e}=S.cur,c=CATS[emp.cat]||CATS.teacher,r=calc(emp.cat,e),sc=e.scores;
+  const W=1654,H=2339,M=112,cv=document.createElement('canvas');cv.width=W;cv.height=H;
+  const g=cv.getContext('2d'),F='Tajawal, "IBM Plex Sans Arabic", Tahoma, sans-serif',NAVY='#14254A',TEAL='#3f9aae',LINE='#8fb3bd',PALE='#e6f1f4';
+  g.fillStyle='#fff';g.fillRect(0,0,W,H);
+  const imgs=document.querySelectorAll('#pr img'),hd=imgs[0],ft=imgs[1];
+  const hh=W*hd.naturalHeight/hd.naturalWidth,fh=W*ft.naturalHeight/ft.naturalWidth;
+  g.drawImage(hd,0,30,W,hh);const ftop=H-fh-40;g.drawImage(ft,0,ftop,W,fh);
+  const font=(sz,wt)=>g.font=`${wt||400} ${sz}px ${F}`;
+  const txt=(s,x,y,o={})=>{s=String(s??'');font(o.sz||28,o.wt);g.fillStyle=o.col||'#111';g.direction=o.ltr?'ltr':'rtl';g.textAlign=o.al||'right';g.textBaseline='middle';
+    if(o.max){let sz=o.sz||28;while(g.measureText(s).width>o.max&&sz>16){sz--;font(sz,o.wt);}}g.fillText(s,x,y);};
+  const box=(x,y,w,h,fill,stroke)=>{if(fill){g.fillStyle=fill;g.fillRect(x,y,w,h);}g.strokeStyle=stroke||LINE;g.lineWidth=2;g.strokeRect(x,y,w,h);};
+  const R=W-M,CW=W-2*M;let y=30+hh+40;
+  txt('تقرير تقييم الكفاءة السنوي',W/2,y,{sz:46,wt:800,col:NAVY,al:'center'});y+=50;
+  txt('العام الدراسي '+year().replace('-','/'),W/2,y,{sz:28,col:'#444',al:'center'});y+=40;
+  // info table
+  const ih=54,lw=200,pair=(xr,w,lab,val)=>{box(xr-lw,y,lw,ih,PALE);txt(lab,xr-14,y+ih/2,{sz:27,wt:700,col:NAVY,max:lw-24});box(xr-w,y,w-lw,ih);txt(val,xr-lw-14,y+ih/2,{sz:27,max:w-lw-28});};
+  pair(R,CW*2/3,'الاسم',emp.name);pair(R-CW*2/3,CW/3,'رقم الملف',emp.file||'—');y+=ih;
+  pair(R,CW/3,'المسمى الوظيفي',emp.job||c.n);pair(R-CW/3,CW/3,'القسم',emp.dept||'—');pair(R-CW*2/3,CW/3,'الرقم المدني',emp.civil||'—');y+=ih+26;
+  // rows
+  const rows=[];
+  if(c.prob){rows.push({s:1,t:'فترة التجربة: '+(['الأولى','الثانية','الثالثة','الرابعة'][e.period-1]||''),v:'من 20'});PROB.forEach((t,i)=>rows.push({t,v:String(sc['p'+i])}));}
+  else{rows.push({s:1,t:'عوامل الالتزام بالدوام المدرسي',v:`${Math.round(r.att*10)/10} / 30`});
+    rows.push({t:'درجة الالتزام بالدوام (التأخير)'+(e.delayMin?` — ${e.delayMin} دقيقة`:''),v:`${e.delayScore} / 20`});
+    rows.push({t:'الانقطاع عن العمل'+(e.absDays?` — ${e.absDays} يوم`:''),v:`${e.absScore} / 10`});
+    sections(c).forEach(([k,t])=>{const sum=c[k].reduce((a,_,i)=>a+(sc[k+i]||0),0);rows.push({s:1,t,v:`${sum} / ${c[k].length*10}`});c[k].forEach((it,i)=>rows.push({t:it,v:`${sc[k+i]} / 10`}));});}
+  const tail=110+30+(e.notes?80:0)+70,avail=ftop-30-y-tail,rh=Math.min(54,Math.floor((avail-50)/rows.length)),vw=210;
+  box(M,y,CW,50,TEAL,TEAL);txt('عوامل التقييم',R-16,y+25,{sz:28,wt:700,col:'#fff'});txt('الدرجة',M+vw/2,y+25,{sz:28,wt:700,col:'#fff',al:'center'});y+=50;
+  rows.forEach(o=>{box(M+vw,y,CW-vw,rh,o.s?PALE:null);box(M,y,vw,rh,o.s?PALE:null);
+    txt(o.t,R-16,y+rh/2,{sz:o.s?28:27,wt:o.s?800:400,col:o.s?NAVY:'#111',max:CW-vw-32});
+    txt(o.v,M+vw/2,y+rh/2,{sz:27,wt:o.s?800:500,col:o.s?NAVY:'#111',al:'center',ltr:!/[؀-ۿ]/.test(o.v)});y+=rh;});
+  y+=24;
+  // totals
+  const f1=x=>String(Math.round(x*10)/10),bh=110,gap=20,bw=(CW-2*gap)/3.4;
+  const tb=(x,w,lab,val,dark)=>{g.beginPath();g.roundRect?g.roundRect(x,y,w,bh,14):g.rect(x,y,w,bh);g.fillStyle=dark?NAVY:'#fff';g.fill();g.strokeStyle=dark?NAVY:LINE;g.lineWidth=2;g.stroke();
+    txt(lab,x+w/2,y+34,{sz:26,col:dark?'#fff':'#333',al:'center'});txt(val,x+w/2,y+76,{sz:dark?42:36,wt:800,col:dark?'#fff':NAVY,al:'center',ltr:true});};
+  if(c.prob){tb(R-bw,bw,'عدد البنود','5');tb(R-2*bw-gap,bw,'من','100');}
+  else{tb(R-bw,bw,'الالتزام بالدوام',`${f1(r.att)} / 30`);tb(R-2*bw-gap,bw,'الأداء الوظيفي',`${f1(r.perf)} / 70`);}
+  tb(M,bw*1.4,'التقييم النهائي',`${f1(r.total)} / 100`,true);y+=bh+30;
+  if(e.notes){box(M,y,CW,64);txt('ملاحظات: '+e.notes,R-16,y+32,{sz:26,max:CW-32});y+=84;}
+  font(28,400);txt('المقيِّمة: '+(S.my?.name||''),R-6,y+20,{sz:28});txt('الاعتماد: ..................................',M+560,y+20,{sz:28,wt:700,col:NAVY});
+  return cv;
+}
+function makePdf(){
+  const {emp}=S.cur,r=calc(emp.cat,S.cur.e),st=$('#st');
+  if(r.filled<r.n){st.textContent='كمّلي كل البنود قبل حفظ الـ PDF.';st.style.color='var(--pink)';return;}
+  st.style.color='';st.textContent='جاري تجهيز الملف…';
+  let blob;try{const cv=drawReport();const d=cv.toDataURL('image/jpeg',0.9);blob=pdfFromJpeg(d.split(',')[1],cv.width,cv.height);}
+  catch(err){st.textContent='تعذّر تجهيز الملف.';return;}
+  const name=`تقييم ${emp.name} ${year()}.pdf`,file=new File([blob],name,{type:'application/pdf'});
+  if(navigator.canShare&&navigator.canShare({files:[file]})){navigator.share({files:[file],title:name}).then(()=>st.textContent='تم ✓').catch(()=>dl());}else dl();
+  function dl(){const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);st.textContent='تم تنزيل الملف ✓';}
+}
 function printReport(){
   const {emp,e}=S.cur,c=CATS[emp.cat]||CATS.teacher,r=calc(emp.cat,e),st=$('#st');
   if(r.filled<r.n){st.textContent='كمّلي كل البنود قبل حفظ الـ PDF.';st.style.color='var(--pink)';return;}
