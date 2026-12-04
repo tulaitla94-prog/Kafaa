@@ -372,7 +372,8 @@ function printReport(){
   <div class="ap"><span>المقيِّمة: <b>${esc(S.my?.name||'')}</b></span><span><b>الاعتماد:</b> ..................................</span></div>`;
   const old=document.title;document.title=`تقييم ${emp.name} ${yr}`;
   window.addEventListener('afterprint',()=>{document.title=old;},{once:true});
-  try{window.print();}catch(_){st.textContent='ما قدرت أفتح نافذة الحفظ. جربي من زر المشاركة ⬆️ في Safari ثم «طباعة».';}
+  st.style.color='';st.innerHTML='التقرير جاهز ✓ — إذا ما طلعت نافذة الحفظ: اضغطي زر المشاركة <b>⬆️</b> في Safari ← <b>طباعة (Print)</b> ← ⬆️ ← <b>حفظ في الملفات</b>.';
+  try{window.print();}catch(_){}
 }
 function reportText(){
   const {emp,e}=S.cur,c=CATS[emp.cat]||CATS.teacher,r=calc(emp.cat,e);
